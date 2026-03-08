@@ -1,7 +1,42 @@
 # ✈️ Flight Deal Finder
 
-Finds cheap one-way flights from Budapest (or any city) using the Aviasales/Travelpayouts API and sends Telegram notifications.
-Provided by [Misha](https://aboutmisha.com/) 
+A webhook-based Telegram bot that monitors flight prices and pushes instant deal alerts when fares drop below your configurable thresholds. Powered by the [Aviasales/Travelpayouts API](https://www.travelpayouts.com/) and built on Python asyncio.
+
+Provided by [Misha](https://aboutmisha.com/)
+
+## Overview
+
+Flight Deal Finder runs as a persistent async server that:
+
+1. **Monitors flights hourly** — a background asyncio task fetches prices from Aviasales every hour for every approved user, across their configured search window (up to 90 days ahead).
+2. **Filters by price vs. duration** — instead of a flat price cap, the bot uses a sliding threshold: short flights get a tight budget, longer ones get proportionally more (configurable via `base_price_eur`, `base_duration_minutes`, `price_increment_eur`, `increment_minutes`).
+3. **Deduplicates alerts** — each deal is hashed and stored per user so you never receive the same alert twice.
+4. **Supports one-way and round-trip** — leave `destination` empty for open-destination one-way deals, or set an IATA code to get outbound + return combinations under your combined price limit.
+5. **Multi-user with admin approval** — new users go through a referral-question onboarding flow; the admin approves, rejects, or revokes access via Telegram commands.
+6. **Webhook-based** — uses Telegram webhooks (via aiohttp) for instant command processing with no polling overhead.
+
+### Architecture
+
+```
+Telegram ──webhook──▶ aiohttp HTTP server ──▶ process_single_update()
+                                                    │
+                                                    ├─ user commands (/origin, /destination, /days, …)
+                                                    ├─ admin commands (/approve, /reject, /revoke, /users)
+                                                    └─ onboarding flow (referral question → admin notification)
+
+asyncio background loop (hourly)
+    └─ for each approved user:
+           fetch_flights() [Aviasales API, month-level batching]
+           filter_deals()  [price-vs-duration threshold]
+           send_tg()       [new deals only, deduplicated]
+           save_state()    [JSON file persistence]
+```
+
+### State & Persistence
+
+All user data (settings, sent-deal hashes, approval status) is stored in a JSON file at `/app/data/state.json`. The file is written after every hourly sweep, so the bot survives restarts without re-sending old deals or losing user configuration.
+
+
 ## Setup
 
 ### 1. Get Aviasales API token
